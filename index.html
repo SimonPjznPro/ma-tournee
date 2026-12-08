@@ -1,0 +1,418 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Ma tournée</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#1b2440">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Tournée">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="claude:search" content="Application mobile de suivi de tournée pour facteur : liste ordonnée des adresses, parties A et B alternées, marquage du matin des colis, recommandés, lettres suivies et adresses à surveiller. Pendant la tournée, la liste défile dans l'ordre avec un gros bouton Fait et l'adresse importante suivante en évidence. Sorte de carnet de tournée ou checklist de distribution.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: outil de terrain, direct, lisible au soleil et d'une main sur le vélo.
+   IDEA: le carnet de tournée glissé dans la sacoche — une ligne par adresse, des pastilles pour ce qui compte.
+   PICTURE: la liste elle-même, avec la prochaine adresse importante en bandeau.
+   COLOUR and TYPE: encre bleu nuit, papier blanc, jaune moutarde en accent ; pastilles orange/rouge/bleu/violet. Atkinson Hyperlegible.
+   LAYOUT: une colonne, onglets en bas, gros bouton Fait au pouce. */
+:root{color-scheme:light dark;--bg:light-dark(#f6f4ee,#10131c);--card:light-dark(#fff,#1a1f2c);--ink:light-dark(#141a2e,#eef0f6);--mut:light-dark(#646b80,#9aa1b5);--line:light-dark(#e3e0d6,#2a3142);--acc:#f2c230;--deep:light-dark(#1b2440,#0b0e16);--c:#e8731c;--r:#d7263d;--s:#2f6fdb;--a:#8a3fd1}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.45 "Atkinson Hyperlegible",system-ui,sans-serif;overflow-x:clip;padding-bottom:calc(76px + env(safe-area-inset-bottom))}
+button,input,textarea,select{font:inherit;color:inherit}
+button{cursor:pointer;border:0;border-radius:12px;min-height:44px;padding:0 14px;background:var(--card);border:1px solid var(--line)}
+button:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+input,textarea{font-size:16px;width:100%;padding:12px;border-radius:12px;border:1px solid var(--line);background:var(--card)}
+.wrap{max-width:720px;margin:0 auto;padding:0 14px}
+h1{font-size:32px;line-height:1.05;margin:18px 0 6px;text-wrap:balance}
+h2{font-size:20px;margin:22px 0 8px}
+.mut{color:var(--mut);font-size:15px}
+.pill{display:inline-block;font-size:13px;font-weight:700;padding:2px 8px;border-radius:99px;color:#fff;white-space:nowrap}
+.pc{background:var(--c)}.pr{background:var(--r)}.ps{background:var(--s)}.pa{background:var(--a)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.top{background:var(--deep);color:#fff;padding:calc(14px + env(safe-area-inset-top)) 0 16px}
+.top .wrap{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.top b{font-size:20px}
+.part{background:var(--acc);color:#141a2e;font-weight:700;border-radius:10px;padding:2px 10px;font-size:18px}
+.sync{margin-left:auto;font-size:13px;opacity:.75}
+.bar{height:8px;background:rgba(255,255,255,.18);border-radius:9px;overflow:hidden;flex-basis:100%}
+.bar i{display:block;height:100%;background:var(--acc);width:0;transition:width .3s}
+</style>
+<header class="top"><div class="wrap">
+  <b>Tournée</b><span class="part" id="hdrPart">A</span><span id="hdrCount" class="mut" style="color:#cfd4e4"></span>
+  <span class="sync" id="sync">local</span>
+  <div class="bar"><i id="prog"></i></div>
+</div></header>
+
+<!-- ============ TOURNÉE ============ -->
+<style>
+.next{margin:14px 0;background:var(--card);border:2px solid var(--acc);border-radius:16px;padding:12px 14px}
+.next small{color:var(--mut);display:block;font-size:14px}
+.next strong{font-size:20px;display:block;margin:2px 0 4px}
+.tools{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0 12px}.tools button{font-size:15px;padding:0 10px}
+.tools button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.list{list-style:none;margin:0;padding:0}
+.row{display:flex;gap:10px;align-items:flex-start;padding:11px 12px;border-bottom:1px solid var(--line);background:var(--card)}
+.row:first-child{border-radius:14px 14px 0 0}.row:last-child{border-radius:0 0 14px 14px;border-bottom:0}
+.row .n{flex:none;width:2.2em;text-align:right;color:var(--mut);font-variant-numeric:tabular-nums;padding-top:1px}
+.row .t{flex:1}
+.row .t .note{display:block;font-size:15px;color:var(--mut)}
+.row .t .dnote{display:block;font-size:15px;font-weight:700}
+.row .b{display:flex;gap:4px;flex-wrap:wrap;margin-top:3px}
+.row.hot{background:light-dark(#fff8e1,#2a2614);border-left:6px solid var(--acc);font-weight:700}
+.row.done{opacity:.42}.row.done .t>span:first-child{text-decoration:line-through}
+.row.cur{outline:3px solid var(--acc);outline-offset:-3px}
+.go{position:fixed;left:0;right:0;bottom:calc(64px + env(safe-area-inset-bottom));padding:8px 14px;pointer-events:none}
+.go .wrap{display:flex;gap:8px;padding:0}
+.go button{pointer-events:auto;min-height:58px;font-weight:700;font-size:18px;box-shadow:0 4px 18px rgba(0,0,0,.2)}
+#btnDone{flex:1;background:var(--acc);color:#141a2e;border:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.empty{background:var(--card);border:1px dashed var(--line);border-radius:16px;padding:18px;margin:16px 0}
+</style>
+<main id="v-tournee" class="wrap" hidden>
+  <div class="next" id="nextBox" hidden><small id="nextIn"></small><strong id="nextAddr"></strong><span id="nextBadges" class="b"></span></div>
+  <div class="tools">
+    <button id="fImp" aria-pressed="false">Importantes seules</button>
+    <button id="fHide" aria-pressed="false">Masquer faites</button>
+    <button id="btnUndo">↶ Annuler</button>
+  </div>
+  <ol class="list" id="tList"></ol>
+  <div class="empty" id="tEmpty" hidden></div>
+  <div style="height:90px"></div>
+</main>
+<div class="go" id="goBar" hidden><div class="wrap"><button id="btnDone">Fait ✓</button></div></div>
+
+<!-- ============ MATIN ============ -->
+<style>
+.seg{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0}
+.seg button{min-height:64px;font-size:26px;font-weight:700}
+.seg button[aria-pressed=true]{background:var(--acc);color:#141a2e;border-color:var(--acc)}
+.sum{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0}
+.mrow{background:var(--card);border-bottom:1px solid var(--line);padding:10px 12px}
+.mrow.on{background:light-dark(#fff8e1,#2a2614)}
+.mrow .t{display:flex;gap:8px}.mrow .t .n{color:var(--mut);width:2.2em;text-align:right;flex:none}
+.chips{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;margin-top:8px}
+.chips button{padding:0 4px;font-size:14px;font-weight:700;min-height:44px}
+.chips button[aria-pressed=true].k-c{background:var(--c);color:#fff;border-color:var(--c)}
+.chips button[aria-pressed=true].k-r{background:var(--r);color:#fff;border-color:var(--r)}
+.chips button[aria-pressed=true].k-s{background:var(--s);color:#fff;border-color:var(--s)}
+.chips button[aria-pressed=true].k-a{background:var(--a);color:#fff;border-color:var(--a)}
+.chips button[aria-pressed=true].k-n{background:var(--ink);color:var(--bg)}
+.sticky{position:sticky;top:0;background:var(--bg);padding:8px 0;z-index:2}
+.danger{color:var(--r);border-color:var(--r)}
+.pp{font-size:13px;font-weight:700;border:1px solid var(--line);border-radius:6px;padding:0 5px;color:var(--mut);white-space:nowrap}
+.mrow.off:not(.on) .t{opacity:.6}
+.hp{background:var(--mut)}
+</style>
+<main id="v-matin" class="wrap" hidden>
+  <h1>Préparer la journée</h1>
+  <p class="mut" id="mHint"></p>
+  <div class="seg"><button data-part="A">Partie A</button><button data-part="B">Partie B</button></div>
+  <div class="sum" id="mSum"></div>
+  <div class="sticky"><input id="mSearch" type="search" placeholder="Chercher une adresse (ex : 12 jaurès)" autocomplete="off"></div>
+  <div class="mut" style="margin:4px 0 8px">Toute la tournée (A et B) est listée : marque un objet sur n'importe quelle adresse, elle s'ajoutera à ta tournée du jour à sa place. « Note » pour un détail (avis, n° de colis, chien…).</div>
+  <div id="mList"></div>
+  <div class="empty" id="mEmpty" hidden></div>
+  <h2>Nouvelle journée</h2>
+  <p class="mut">Efface toutes les marques et les adresses faites (les adresses de la tournée restent).</p>
+  <button id="btnReset" class="danger">Effacer la journée</button>
+  <div style="height:30px"></div>
+</main>
+
+<!-- ============ ADRESSES ============ -->
+<style>
+.arow{display:flex;gap:8px;align-items:center;background:var(--card);border-bottom:1px solid var(--line);padding:8px 10px}
+.arow .n{width:2.2em;text-align:right;color:var(--mut);flex:none}
+.arow .t{flex:1}.arow .t small{display:block;color:var(--mut);font-size:14px}
+.arow .pt{flex:none;min-width:48px;font-weight:700;padding:0 6px}
+.arow .mv{flex:none;width:44px;padding:0}
+.addbox{display:grid;gap:8px;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:12px}
+.addbox textarea{min-height:120px}
+.r3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.r3 button[aria-pressed=true]{background:var(--acc);color:#141a2e;border-color:var(--acc);font-weight:700}
+.prim{background:var(--deep);color:#fff;border:0;font-weight:700}
+</style>
+<main id="v-adresses" class="wrap" hidden>
+  <h1>Les adresses</h1>
+  <p class="mut">Dans l'ordre de la tournée. Chaque adresse est en partie A, B, ou A+B si elle est desservie tous les jours.</p>
+  <div class="addbox">
+    <label for="bulk"><b>Ajouter des adresses</b> <span class="mut">— une par ligne, collées à la fin de la liste</span></label>
+    <textarea id="bulk" placeholder="3 rue des Lilas&#10;5 rue des Lilas&#10;7 rue des Lilas – bât. B"></textarea>
+    <div class="r3" id="bulkPart"><button data-p="A">A</button><button data-p="B">B</button><button data-p="AB">A+B</button></div>
+    <button class="prim" id="btnBulk">Ajouter</button>
+  </div>
+  <h2 id="aTitle">Liste</h2>
+  <input id="aSearch" type="search" placeholder="Filtrer" autocomplete="off" style="margin-bottom:8px">
+  <div id="aList"></div>
+  <h2>Sauvegarde</h2>
+  <p class="mut">Tes données sont enregistrées dans ton compte et sur ce téléphone. Pour une copie de secours, copie le texte ci-dessous et garde-le dans une note.</p>
+  <div style="display:flex;gap:8px;flex-wrap:wrap"><button id="btnExport">Copier la sauvegarde</button><button id="btnImport">Restaurer depuis un texte</button></div>
+  <textarea id="io" style="margin-top:8px;min-height:90px" placeholder="Colle ici une sauvegarde puis touche « Restaurer »" hidden></textarea>
+  <div style="height:30px"></div>
+</main>
+
+<!-- ============ FEUILLE D'ÉDITION ============ -->
+<style>
+.sheet{position:fixed;inset:0;background:rgba(10,14,24,.55);display:flex;align-items:flex-end;z-index:20}
+.sheet[hidden]{display:none}
+.sheet .in{background:var(--bg);width:100%;max-width:720px;margin:0 auto;border-radius:20px 20px 0 0;padding:18px 16px calc(18px + env(safe-area-inset-bottom));display:grid;gap:10px}
+.sheet .in h3{margin:0;font-size:20px}
+.r2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+</style>
+<div class="sheet" id="sheet" hidden><div class="in" id="sheetIn"></div></div>
+
+<!-- ============ ONGLETS ============ -->
+<style>
+nav.tabs{position:fixed;left:0;right:0;bottom:0;background:var(--deep);display:grid;grid-template-columns:repeat(3,1fr);padding-bottom:env(safe-area-inset-bottom);z-index:10}
+nav.tabs a{color:#c9cfe0;text-decoration:none;text-align:center;padding:10px 0 12px;font-weight:700;font-size:16px;min-height:56px;display:flex;align-items:center;justify-content:center}
+nav.tabs a[aria-current=page]{color:#141a2e;background:var(--acc)}
+.toast{position:fixed;left:50%;transform:translateX(-50%);bottom:150px;background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:12px;z-index:30;font-size:15px}
+</style>
+<nav class="tabs"><a href="#matin" data-v="matin">Matin</a><a href="#tournee" data-v="tournee">Tournée</a><a href="#adresses" data-v="adresses">Adresses</a></nav>
+<div class="toast" id="toast" hidden></div>
+
+<script>
+{
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const today=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
+const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
+const KINDS=[['c','Colis','pc'],['r','Reco','pr'],['s','Suivi','ps'],['a','Attention','pa']];
+const LS={get(k){try{return JSON.parse(localStorage.getItem(k))}catch(e){return null}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
+
+let route=LS.get('tr_route')||{addrs:[],u:0};
+let day=LS.get('tr_day')||{date:today(),part:'A',marks:{},done:{},hist:[],u:0};
+let ui=LS.get('tr_ui')||{imp:false,hide:false,bulkP:'A'};
+
+/* ---------- synchro compte (db) ---------- */
+let db=null,uidUser=null,ready={route:false,day:false},timers={},busy={};
+const saveUi=()=>LS.set('tr_ui',ui);
+function touch(which){
+  const o=which==='route'?route:day;o.u=Date.now();
+  LS.set('tr_'+which,o);
+  clearTimeout(timers[which]);timers[which]=setTimeout(()=>push(which),1200);
+}
+async function push(which){
+  if(!db||!ready[which])return;
+  if(busy[which]){timers[which]=setTimeout(()=>push(which),800);return}
+  busy[which]=true;setSync('envoi…');
+  try{await db.collection('data/users/'+uidUser).doc(which).set(JSON.parse(JSON.stringify(which==='route'?route:day)));setSync('synchronisé')}
+  catch(e){setSync('hors ligne')}
+  busy[which]=false;
+}
+function setSync(t){$('#sync').textContent=t}
+(async()=>{
+  try{
+    if(!window.claude){setSync('sur ce téléphone');return}
+    const user=await claude.use('user');db=await claude.use('db');
+    if(!db||!user){setSync('local');return}
+    uidUser=await user.id();
+    const to=setTimeout(()=>setSync('hors ligne'),10000);
+    for(const which of ['route','day']){
+      db.collection('data/users/'+uidUser).doc(which).onSnapshot(snap=>{
+        if(snap.metadata&&snap.metadata.fromCache)return;
+        clearTimeout(to);
+        const first=!ready[which];ready[which]=true;
+        const local=which==='route'?route:day;
+        const remote=snap.exists?snap.data():null;
+        if(remote&&(remote.u||0)>(local.u||0)){
+          const copy=JSON.parse(JSON.stringify(remote));
+          if(which==='route')route=copy;else day=copy;
+          LS.set('tr_'+which,copy);render();
+        }else if(first&&(local.u||0)>((remote&&remote.u)||0)){push(which)}
+        setSync('synchronisé');
+      },()=>setSync('hors ligne'));
+    }
+  }catch(e){setSync('local')}
+})();
+
+/* ---------- helpers ---------- */
+const byId=id=>route.addrs.find(a=>a.id===id);
+const inPart=a=>a.p==='AB'||a.p===day.part;
+const todays=()=>route.addrs.filter(a=>inPart(a)||isHot(a.id));
+const mk=id=>day.marks[id]||{};
+const isHot=id=>{const m=mk(id);return !!(m.c||m.r||m.s||m.a||m.n)};
+function badges(id){const m=mk(id);return KINDS.filter(k=>m[k[0]]).map(k=>`<span class="pill ${k[2]}">${k[1]}</span>`).join('')}
+function toast(t){const e=$('#toast');e.textContent=t;e.hidden=false;clearTimeout(toast.t);toast.t=setTimeout(()=>e.hidden=true,1800)}
+function newDayIfNeeded(){
+  if(day.date!==today()){
+    const prev=day.part;
+    day={date:today(),part:prev==='A'?'B':'A',marks:{},done:{},hist:[],u:0};touch('day');
+    toast('Nouvelle journée : partie '+day.part+' (alternance)');
+  }
+}
+
+/* ---------- vue Tournée ---------- */
+function renderTournee(){
+  const L=todays(),list=$('#tList'),emp=$('#tEmpty');
+  const done=L.filter(a=>day.done[a.id]).length;
+  $('#hdrCount').textContent=L.length?`${done} / ${L.length}`:'';
+  $('#prog').style.width=L.length?(100*done/L.length)+'%':'0';
+  const curIdx=L.findIndex(a=>!day.done[a.id]);
+  const cur=L[curIdx];
+  if(!route.addrs.length){emp.hidden=false;emp.innerHTML='<b>Aucune adresse pour l\'instant.</b><br>Va dans l\'onglet <a href="#adresses">Adresses</a> et colle la liste de ta tournée dans l\'ordre.';list.innerHTML='';$('#nextBox').hidden=true;$('#goBar').hidden=true;return}
+  if(!L.length){emp.hidden=false;emp.textContent='Aucune adresse en partie '+day.part+'. Vérifie les parties dans l\'onglet Adresses.';list.innerHTML='';$('#goBar').hidden=true;$('#nextBox').hidden=true;return}
+  emp.hidden=true;
+  // prochaine importante
+  const nIdx=L.findIndex((a,i)=>i>=curIdx&&curIdx>=0&&!day.done[a.id]&&isHot(a.id));
+  const nb=$('#nextBox');
+  if(nIdx>=0){const a=L[nIdx],m=mk(a.id);nb.hidden=false;
+    $('#nextIn').textContent=nIdx===curIdx?'Adresse importante — maintenant':`Prochaine importante dans ${nIdx-curIdx} adresse${nIdx-curIdx>1?'s':''}`;
+    $('#nextAddr').textContent=a.t;
+    $('#nextBadges').innerHTML=badges(a.id)+(m.n?` <span class="mut">${esc(m.n)}</span>`:'');
+  }else nb.hidden=true;
+  $('#fImp').setAttribute('aria-pressed',ui.imp);$('#fHide').setAttribute('aria-pressed',ui.hide);
+  list.innerHTML=L.map((a,i)=>{
+    const d=!!day.done[a.id],h=isHot(a.id),m=mk(a.id);
+    if(ui.imp&&!h&&a!==cur)return'';
+    if(ui.hide&&d)return'';
+    return `<li class="row${h?' hot':''}${d?' done':''}${a===cur?' cur':''}" data-id="${esc(a.id)}"><span class="n">${i+1}</span><span class="t"><span>${esc(a.t)}</span>${h?`<span class="b">${badges(a.id)}${inPart(a)?'':`<span class="pill hp">hors partie ${a.p}</span>`}</span>`:''}${m.n?`<span class="dnote">${esc(m.n)}</span>`:''}${a.n?`<span class="note">${esc(a.n)}</span>`:''}</span></li>`;
+  }).join('');
+  const gb=$('#goBar');gb.hidden=!cur||view!=='tournee';
+  if(cur)$('#btnDone').textContent='Fait ✓  '+cur.t;
+  else{gb.hidden=true;if(!emp.hidden)return;emp.hidden=false;emp.innerHTML='<b>Tournée terminée.</b> Bonne fin de journée !'}
+}
+$('#tList').addEventListener('click',e=>{
+  const li=e.target.closest('.row');if(!li)return;const id=li.dataset.id;
+  if(day.done[id]){delete day.done[id];day.hist=day.hist.filter(x=>x!==id)}else{day.done[id]=1;day.hist.push(id)}
+  touch('day');render();
+});
+$('#btnDone').addEventListener('click',()=>{
+  const cur=todays().find(a=>!day.done[a.id]);if(!cur)return;
+  day.done[cur.id]=1;day.hist.push(cur.id);touch('day');render();
+  const el=document.querySelector('.row.cur');if(el)el.scrollIntoView({block:'center',behavior:'smooth'});
+});
+$('#btnUndo').addEventListener('click',()=>{const id=day.hist.pop();if(!id)return toast('Rien à annuler');delete day.done[id];touch('day');render();toast('Annulé : '+(byId(id)?.t||''))});
+$('#fImp').addEventListener('click',()=>{ui.imp=!ui.imp;saveUi();render()});
+$('#fHide').addEventListener('click',()=>{ui.hide=!ui.hide;saveUi();render()});
+
+/* ---------- vue Matin ---------- */
+function renderMatin(){
+  const yest=day.part==='A'?'B':'A';
+  $('#mHint').textContent=`Aujourd'hui, partie ${day.part}. La partie change toute seule chaque nouveau jour (hier : ${yest}) — touche l'autre si besoin.`;
+  document.querySelectorAll('.seg button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.part===day.part));
+  const L=route.addrs;const cnt={c:0,r:0,s:0,a:0};
+  L.forEach(a=>{const m=mk(a.id);KINDS.forEach(k=>{if(m[k[0]])cnt[k[0]]++})});
+  $('#mSum').innerHTML=KINDS.map(k=>`<span class="pill ${k[2]}">${cnt[k[0]]} ${k[1]}</span>`).join('')+`<span class="mut" style="align-self:center">${todays().length} adresses à faire aujourd'hui</span>`;
+  const q=$('#mSearch').value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const emp=$('#mEmpty');
+  if(!L.length){emp.hidden=false;emp.innerHTML='<b>Commence par la tournée.</b><br>Onglet <a href="#adresses">Adresses</a> : colle toutes tes adresses dans l\'ordre.';$('#mList').innerHTML='';return}
+  emp.hidden=true;
+  const shown=L.map((a,i)=>[a,i]).filter(([a])=>!q.length||q.every(w=>a.t.toLowerCase().includes(w)));
+  $('#mList').innerHTML=shown.slice(0,400).map(([a,i])=>{const m=mk(a.id);return `<div class="mrow${isHot(a.id)?' on':''}${inPart(a)?'':' off'}" data-id="${esc(a.id)}">
+    <div class="t"><span class="n">${i+1}</span><span>${esc(a.t)} <span class="pp">${a.p==='AB'?'A+B':a.p}</span>${m.n?`<br><b>${esc(m.n)}</b>`:''}</span></div>
+    <div class="chips">${KINDS.map(k=>`<button class="k-${k[0]}" data-k="${k[0]}" aria-pressed="${!!m[k[0]]}">${k[1]}</button>`).join('')}<button class="k-n" data-k="n" aria-pressed="${!!m.n}">Note</button></div></div>`}).join('')||'<p class="mut">Aucune adresse ne correspond.</p>';
+}
+$('#mList').addEventListener('click',e=>{
+  const b=e.target.closest('button[data-k]');if(!b)return;
+  const id=b.closest('.mrow').dataset.id,k=b.dataset.k;
+  if(k==='n')return openNote(id);
+  const m=Object.assign({},mk(id));m[k]=!m[k];setMark(id,m);
+});
+function setMark(id,m){if(!(m.c||m.r||m.s||m.a||m.n))delete day.marks[id];else day.marks[id]=m;touch('day');render()}
+$('#mSearch').addEventListener('input',renderMatin);
+document.querySelectorAll('.seg button').forEach(b=>b.addEventListener('click',()=>{day.part=b.dataset.part;touch('day');render()}));
+let resetArm=0;
+$('#btnReset').addEventListener('click',e=>{
+  if(Date.now()-resetArm>3000){resetArm=Date.now();e.target.textContent='Toucher encore pour confirmer';setTimeout(()=>e.target.textContent='Effacer la journée',3000);return}
+  day.marks={};day.done={};day.hist=[];day.date=today();touch('day');resetArm=0;e.target.textContent='Effacer la journée';render();toast('Journée effacée');
+});
+
+/* ---------- feuille ---------- */
+const sheet=$('#sheet'),sIn=$('#sheetIn');
+const closeSheet=()=>{sheet.hidden=true;sIn.innerHTML=''};
+sheet.addEventListener('click',e=>{if(e.target===sheet)closeSheet()});
+function openNote(id){
+  const a=byId(id),m=mk(id);
+  sIn.innerHTML=`<h3></h3><label class="mut" for="nIn">Note du jour (avis de passage, n° d'objet, à remettre en main propre…)</label><input id="nIn" maxlength="120"><div class="r2"><button id="nClr">Effacer</button><button class="prim" id="nOk">OK</button></div>`;
+  sIn.querySelector('h3').textContent=a.t;const inp=$('#nIn');inp.value=m.n||'';sheet.hidden=false;inp.focus();
+  const save=v=>{const mm=Object.assign({},mk(id));mm.n=v.trim();if(!mm.n)delete mm.n;setMark(id,mm);closeSheet()};
+  $('#nOk').onclick=()=>save(inp.value);$('#nClr').onclick=()=>save('');
+  inp.onkeydown=e=>{if(e.key==='Enter')save(inp.value)};
+}
+function openAddr(id){
+  const i=route.addrs.findIndex(a=>a.id===id),a=route.addrs[i];
+  sIn.innerHTML=`<h3>Adresse n° ${i+1}</h3><input id="eT" maxlength="140"><label class="mut" for="eN">Note permanente (code, boîte, chien…)</label><input id="eN" maxlength="120">
+  <div class="r3" id="eP"><button data-p="A">A</button><button data-p="B">B</button><button data-p="AB">A+B</button></div>
+  <label class="mut" for="ePos">Position dans la tournée</label><input id="ePos" type="number" min="1" max="${route.addrs.length}" inputmode="numeric">
+  <div class="r2"><button id="eDel" class="danger">Supprimer</button><button class="prim" id="eOk">Enregistrer</button></div>`;
+  $('#eT').value=a.t;$('#eN').value=a.n||'';$('#ePos').value=i+1;let p=a.p;
+  const pb=()=>sIn.querySelectorAll('#eP button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.p===p));pb();
+  sIn.querySelectorAll('#eP button').forEach(b=>b.onclick=()=>{p=b.dataset.p;pb()});
+  let arm=0;
+  $('#eDel').onclick=e=>{if(Date.now()-arm>3000){arm=Date.now();e.target.textContent='Confirmer';return}
+    route.addrs.splice(route.addrs.indexOf(a),1);delete day.marks[id];delete day.done[id];touch('route');touch('day');closeSheet();render()};
+  $('#eOk').onclick=()=>{const t=$('#eT').value.trim();if(!t)return;a.t=t;a.n=$('#eN').value.trim();a.p=p;
+    let pos=Math.max(1,Math.min(route.addrs.length,parseInt($('#ePos').value)||i+1))-1;
+    if(pos!==i){route.addrs.splice(i,1);route.addrs.splice(pos,0,a)}
+    touch('route');closeSheet();render()};
+  sheet.hidden=false;
+}
+
+/* ---------- vue Adresses ---------- */
+function renderAdresses(){
+  document.querySelectorAll('#bulkPart button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.p===ui.bulkP));
+  const nA=route.addrs.filter(a=>a.p!=='B').length,nB=route.addrs.filter(a=>a.p!=='A').length;
+  $('#aTitle').textContent=`Liste — ${route.addrs.length} adresses (A : ${nA}, B : ${nB})`;
+  const q=$('#aSearch').value.trim().toLowerCase();
+  $('#aList').innerHTML=route.addrs.map((a,i)=>[a,i]).filter(([a])=>!q||a.t.toLowerCase().includes(q)).map(([a,i])=>`<div class="arow" data-id="${esc(a.id)}"><span class="n">${i+1}</span><span class="t" data-act="edit">${esc(a.t)}${a.n?`<small>${esc(a.n)}</small>`:''}</span><button class="pt" data-act="part">${a.p==='AB'?'A+B':a.p}</button><button class="mv" data-act="up" aria-label="Monter">↑</button><button class="mv" data-act="down" aria-label="Descendre">↓</button></div>`).join('')||'<p class="mut">Aucune adresse.</p>';
+}
+$('#aList').addEventListener('click',e=>{
+  const el=e.target.closest('[data-act]');if(!el)return;
+  const id=el.closest('.arow').dataset.id,i=route.addrs.findIndex(a=>a.id===id),act=el.dataset.act;
+  if(act==='edit')return openAddr(id);
+  if(act==='part'){const a=route.addrs[i];a.p={A:'B',B:'AB',AB:'A'}[a.p]}
+  if(act==='up'&&i>0)[route.addrs[i-1],route.addrs[i]]=[route.addrs[i],route.addrs[i-1]];
+  if(act==='down'&&i<route.addrs.length-1)[route.addrs[i+1],route.addrs[i]]=[route.addrs[i],route.addrs[i+1]];
+  touch('route');render();
+});
+$('#aSearch').addEventListener('input',renderAdresses);
+document.querySelectorAll('#bulkPart button').forEach(b=>b.addEventListener('click',()=>{ui.bulkP=b.dataset.p;saveUi();renderAdresses()}));
+$('#btnBulk').addEventListener('click',()=>{
+  const lines=$('#bulk').value.split('\n').map(s=>s.trim()).filter(Boolean);if(!lines.length)return;
+  lines.forEach(t=>route.addrs.push({id:uid(),t:t.slice(0,140),p:ui.bulkP,n:''}));
+  $('#bulk').value='';touch('route');render();toast(lines.length+' adresse'+(lines.length>1?'s':'')+' ajoutée'+(lines.length>1?'s':''));
+});
+$('#btnExport').addEventListener('click',async()=>{
+  const txt=JSON.stringify({route,v:1});
+  try{await navigator.clipboard.writeText(txt);toast('Sauvegarde copiée')}catch(e){const io=$('#io');io.hidden=false;io.value=txt;io.select();toast('Copie le texte affiché')}
+});
+$('#btnImport').addEventListener('click',()=>{
+  const io=$('#io');if(io.hidden||!io.value.trim()){io.hidden=false;io.value='';io.focus();return}
+  try{const o=JSON.parse(io.value);if(!o.route||!Array.isArray(o.route.addrs))throw 0;
+    route={addrs:o.route.addrs.filter(a=>a&&a.t).map(a=>({id:String(a.id||uid()),t:String(a.t).slice(0,140),p:['A','B','AB'].includes(a.p)?a.p:'AB',n:String(a.n||'')})),u:0};
+    touch('route');io.value='';io.hidden=true;render();toast('Tournée restaurée')}
+  catch(e){toast('Texte de sauvegarde invalide')}
+});
+
+/* ---------- navigation ---------- */
+let view='tournee';
+function render(){
+  $('#hdrPart').textContent=day.part;
+  for(const v of ['tournee','matin','adresses'])$('#v-'+v).hidden=v!==view;
+  document.querySelectorAll('nav.tabs a').forEach(a=>{if(a.dataset.v===view)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current')});
+  renderTournee();if(view==='matin')renderMatin();if(view==='adresses')renderAdresses();
+}
+function route_(){
+  const h=location.hash.slice(1);
+  view=['tournee','matin','adresses'].includes(h)?h:(route.addrs.length?(Object.keys(day.marks).length||Object.keys(day.done).length?'tournee':'matin'):'adresses');
+  closeSheet();render();window.scrollTo(0,0);
+}
+window.addEventListener('hashchange',route_);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){newDayIfNeeded();render()}});
+newDayIfNeeded();route_();
+}
+</script>
+<script>if('serviceWorker' in navigator&&window.isSecureContext){navigator.serviceWorker.register('sw.js').catch(()=>{})}</script>
+</body>
+</html>
