@@ -85,6 +85,7 @@ h2{font-size:20px;margin:22px 0 8px}
     <button id="fImp" aria-pressed="false">Importantes seules</button>
     <button id="fHide" aria-pressed="false">Masquer faites</button>
     <button id="btnUndo">↶ Annuler</button>
+    <button id="fNotif" aria-pressed="false" hidden>Notification</button>
   </div>
   <ol class="list" id="tList"></ol>
   <div class="empty" id="tEmpty" hidden></div>
@@ -202,6 +203,7 @@ function touch(which){
   const o=which==='route'?route:day;o.u=Date.now();
   LS.set('tr_'+which,o);
   clearTimeout(timers[which]);timers[which]=setTimeout(()=>push(which),1200);
+  mirror();
 }
 async function push(which){
   if(!db||!ready[which])return;
@@ -255,48 +257,81 @@ function newDayIfNeeded(){
 }
 
 /* ---------- vue Tournée ---------- */
+// Seules les adresses importantes se valident. Les adresses simples avant l'importante en cours sont considérées comme passées.
+function tState(){
+  const L=todays(),H=L.filter(a=>isHot(a.id));
+  const cur=H.find(a=>!day.done[a.id]);
+  const curIdx=cur?L.indexOf(cur):L.length;
+  const ci=cur?H.indexOf(cur):H.length;
+  return {L,H,cur,curIdx,next:H.slice(ci+1).find(a=>!day.done[a.id])};
+}
 function renderTournee(){
-  const L=todays(),list=$('#tList'),emp=$('#tEmpty');
-  const done=L.filter(a=>day.done[a.id]).length;
-  $('#hdrCount').textContent=L.length?`${done} / ${L.length}`:'';
-  $('#prog').style.width=L.length?(100*done/L.length)+'%':'0';
-  const curIdx=L.findIndex(a=>!day.done[a.id]);
-  const cur=L[curIdx];
-  if(!route.addrs.length){emp.hidden=false;emp.innerHTML='<b>Aucune adresse pour l\'instant.</b><br>Va dans l\'onglet <a href="#adresses">Adresses</a> et colle la liste de ta tournée dans l\'ordre.';list.innerHTML='';$('#nextBox').hidden=true;$('#goBar').hidden=true;return}
-  if(!L.length){emp.hidden=false;emp.textContent='Aucune adresse en partie '+day.part+'. Vérifie les parties dans l\'onglet Adresses.';list.innerHTML='';$('#goBar').hidden=true;$('#nextBox').hidden=true;return}
-  emp.hidden=true;
-  // prochaine importante
-  const nIdx=L.findIndex((a,i)=>i>=curIdx&&curIdx>=0&&!day.done[a.id]&&isHot(a.id));
-  const nb=$('#nextBox');
-  if(nIdx>=0){const a=L[nIdx],m=mk(a.id);nb.hidden=false;
-    $('#nextIn').textContent=nIdx===curIdx?'Adresse importante — maintenant':`Prochaine importante dans ${nIdx-curIdx} adresse${nIdx-curIdx>1?'s':''}`;
-    $('#nextAddr').textContent=a.t;
-    $('#nextBadges').innerHTML=badges(a.id)+(m.n?` <span class="mut">${esc(m.n)}</span>`:'');
-  }else nb.hidden=true;
+  const {L,H,cur,curIdx,next}=tState(),list=$('#tList'),emp=$('#tEmpty'),gb=$('#goBar'),nbx=$('#nextBox');
+  const hd=H.filter(a=>day.done[a.id]).length;
+  $('#hdrCount').textContent=H.length?`${hd} / ${H.length} importantes`:(L.length?L.length+' adresses':'');
+  $('#prog').style.width=H.length?(100*hd/H.length)+'%':(L.length?'100%':'0');
   $('#fImp').setAttribute('aria-pressed',ui.imp);$('#fHide').setAttribute('aria-pressed',ui.hide);
+  gb.hidden=true;nbx.hidden=true;emp.hidden=true;
+  if(!route.addrs.length){emp.hidden=false;emp.innerHTML='<b>Aucune adresse pour l\'instant.</b><br>Va dans l\'onglet <a href="#adresses">Adresses</a> et colle la liste de ta tournée dans l\'ordre.';list.innerHTML='';return}
+  if(!L.length){emp.hidden=false;emp.textContent='Aucune adresse en partie '+day.part+'. Vérifie les parties dans l\'onglet Adresses.';list.innerHTML='';return}
+  if(cur){
+    nbx.hidden=false;
+    $('#nextIn').textContent=`Adresse n° ${curIdx+1} sur ${L.length}`+(next?` · ensuite : ${next.t}`:' · dernière importante');
+    $('#nextAddr').textContent=cur.t;
+    const m=mk(cur.id);$('#nextBadges').innerHTML=badges(cur.id)+(m.n?` <span class="mut">${esc(m.n)}</span>`:'');
+    gb.hidden=view!=='tournee';$('#btnDone').textContent='Fait ✓  '+cur.t;
+  }else if(H.length){emp.hidden=false;emp.innerHTML='<b>Tous les objets sont distribués.</b> Il ne reste que du courrier simple.'}
+  else{emp.hidden=false;emp.textContent='Aucun objet marqué aujourd\'hui : rien à valider, juste du courrier.'}
   list.innerHTML=L.map((a,i)=>{
-    const d=!!day.done[a.id],h=isHot(a.id),m=mk(a.id);
-    if(ui.imp&&!h&&a!==cur)return'';
+    const h=isHot(a.id),m=mk(a.id),d=!!day.done[a.id]||(!h&&i<curIdx);
+    if(ui.imp&&!h)return'';
     if(ui.hide&&d)return'';
     return `<li class="row${h?' hot':''}${d?' done':''}${a===cur?' cur':''}" data-id="${esc(a.id)}"><span class="n">${i+1}</span><span class="t"><span>${esc(a.t)}</span>${h?`<span class="b">${badges(a.id)}${inPart(a)?'':`<span class="pill hp">hors partie ${a.p}</span>`}</span>`:''}${m.n?`<span class="dnote">${esc(m.n)}</span>`:''}${a.n?`<span class="note">${esc(a.n)}</span>`:''}</span></li>`;
   }).join('');
-  const gb=$('#goBar');gb.hidden=!cur||view!=='tournee';
-  if(cur)$('#btnDone').textContent='Fait ✓  '+cur.t;
-  else{gb.hidden=true;if(!emp.hidden)return;emp.hidden=false;emp.innerHTML='<b>Tournée terminée.</b> Bonne fin de journée !'}
 }
 $('#tList').addEventListener('click',e=>{
   const li=e.target.closest('.row');if(!li)return;const id=li.dataset.id;
+  if(!isHot(id))return; // les adresses simples n'ont pas besoin d'être cochées
   if(day.done[id]){delete day.done[id];day.hist=day.hist.filter(x=>x!==id)}else{day.done[id]=1;day.hist.push(id)}
   touch('day');render();
 });
-$('#btnDone').addEventListener('click',()=>{
-  const cur=todays().find(a=>!day.done[a.id]);if(!cur)return;
-  day.done[cur.id]=1;day.hist.push(cur.id);touch('day');render();
-  const el=document.querySelector('.row.cur');if(el)el.scrollIntoView({block:'center',behavior:'smooth'});
-});
+function doneCur(){const {cur}=tState();if(!cur)return;day.done[cur.id]=1;day.hist.push(cur.id);touch('day');render()}
+$('#btnDone').addEventListener('click',()=>{doneCur();const el=document.querySelector('.row.cur');if(el)el.scrollIntoView({block:'center',behavior:'smooth'})});
 $('#btnUndo').addEventListener('click',()=>{const id=day.hist.pop();if(!id)return toast('Rien à annuler');delete day.done[id];touch('day');render();toast('Annulé : '+(byId(id)?.t||''))});
 $('#fImp').addEventListener('click',()=>{ui.imp=!ui.imp;saveUi();render()});
 $('#fHide').addEventListener('click',()=>{ui.hide=!ui.hide;saveUi();render()});
+
+/* ---------- notification (appli installée uniquement) ---------- */
+const IDB={db:null,open(){return this.db||(this.db=new Promise((res,rej)=>{const r=indexedDB.open('tournee',1);r.onupgradeneeded=()=>r.result.createObjectStore('kv');r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)}))},
+  async get(k){const d=await this.open();return new Promise(r=>{const q=d.transaction('kv').objectStore('kv').get(k);q.onsuccess=()=>r(q.result);q.onerror=()=>r(null)})},
+  async set(k,v){const d=await this.open();return new Promise(r=>{const t=d.transaction('kv','readwrite');t.objectStore('kv').put(v,k);t.oncomplete=()=>r();t.onerror=()=>r()})}};
+let swReg=null,notifOn=false;
+async function mirror(){
+  if(!swReg)return;
+  try{await IDB.set('route',route);await IDB.set('day',day);if(notifOn&&swReg.active)swReg.active.postMessage({type:'refresh'})}catch(e){}
+}
+async function setNotif(on){
+  if(on){
+    if(!('Notification' in window))return toast('Notifications non disponibles ici');
+    const p=await Notification.requestPermission();
+    if(p!=='granted')return toast('Autorise les notifications dans les réglages');
+    if(typeof Notification.maxActions==='number'&&Notification.maxActions<1)toast('Ce téléphone n\'affiche pas les boutons : la notification sert d\'aperçu');
+  }
+  notifOn=on;await IDB.set('notif',on);$('#fNotif').setAttribute('aria-pressed',on);
+  if(on)await mirror();else{const ns=await swReg.getNotifications({tag:'tournee'});ns.forEach(n=>n.close())}
+}
+$('#fNotif').addEventListener('click',()=>setNotif(!notifOn));
+if('serviceWorker' in navigator){
+  navigator.serviceWorker.ready.then(async reg=>{
+    swReg=reg;$('#fNotif').hidden=false;
+    try{notifOn=!!(await IDB.get('notif'))&&Notification.permission==='granted';$('#fNotif').setAttribute('aria-pressed',notifOn);await pullIdb();mirror()}catch(e){}
+  }).catch(()=>{});
+  navigator.serviceWorker.addEventListener('message',e=>{if(e.data&&e.data.type==='state')pullIdb()});
+}
+async function pullIdb(){
+  if(!swReg)return;
+  try{const d=await IDB.get('day');if(d&&(d.u||0)>(day.u||0)){day=d;LS.set('tr_day',day);render()}}catch(e){}
+}
 
 /* ---------- vue Matin ---------- */
 function renderMatin(){
@@ -413,7 +448,7 @@ function route_(){
   closeSheet();render();window.scrollTo(0,0);
 }
 window.addEventListener('hashchange',route_);
-document.addEventListener('visibilitychange',()=>{if(!document.hidden){newDayIfNeeded();render()}});
+document.addEventListener('visibilitychange',async()=>{if(!document.hidden){await pullIdb();newDayIfNeeded();render()}});
 newDayIfNeeded();route_();
 }
 </script>
