@@ -110,6 +110,7 @@ h2{font-size:20px;margin:22px 0 8px}
 .chips button[aria-pressed=true].k-n{background:var(--ink);color:var(--bg)}
 .sticky{position:sticky;top:0;background:var(--bg);padding:8px 0;z-index:2}
 .danger{color:var(--r);border-color:var(--r)}
+.minus{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}.minus button{min-height:40px;font-size:14px;padding:0 10px;color:var(--mut)}
 .pp{font-size:13px;font-weight:700;border:1px solid var(--line);border-radius:6px;padding:0 5px;color:var(--mut);white-space:nowrap}
 .mrow.off:not(.on) .t{opacity:.6}
 .hp{background:var(--mut)}
@@ -120,7 +121,7 @@ h2{font-size:20px;margin:22px 0 8px}
   <div class="seg"><button data-part="A">Partie A</button><button data-part="B">Partie B</button></div>
   <div class="sum" id="mSum"></div>
   <div class="sticky"><input id="mSearch" type="search" placeholder="Chercher une adresse (ex : 12 jaurès)" autocomplete="off"></div>
-  <div class="mut" style="margin:4px 0 8px">Toute la tournée (A et B) est listée : marque un objet sur n'importe quelle adresse, elle s'ajoutera à ta tournée du jour à sa place. « Note » pour un détail (avis, n° de colis, chien…).</div>
+  <div class="mut" style="margin:4px 0 8px">Toute la tournée (A et B) est listée. Chaque toucher sur une pastille ajoute 1 objet (« − 1 » pour en retirer). Marque un objet sur n'importe quelle adresse, elle s'ajoutera à ta tournée du jour à sa place. « Note » pour un détail (avis, n° de colis, chien…).</div>
   <div id="mList"></div>
   <div class="empty" id="mEmpty" hidden></div>
   <h2>Nouvelle journée</h2>
@@ -241,8 +242,9 @@ const byId=id=>route.addrs.find(a=>a.id===id);
 const inPart=a=>a.p==='AB'||a.p===day.part;
 const todays=()=>route.addrs.filter(a=>inPart(a)||isHot(a.id));
 const mk=id=>day.marks[id]||{};
+const nb=v=>v===true?1:(+v||0);
 const isHot=id=>{const m=mk(id);return !!(m.c||m.r||m.s||m.a||m.n)};
-function badges(id){const m=mk(id);return KINDS.filter(k=>m[k[0]]).map(k=>`<span class="pill ${k[2]}">${k[1]}</span>`).join('')}
+function badges(id){const m=mk(id);return KINDS.filter(k=>nb(m[k[0]])).map(k=>{const n=nb(m[k[0]]);return `<span class="pill ${k[2]}">${n>1?n+' × ':''}${k[1]}</span>`}).join('')}
 function toast(t){const e=$('#toast');e.textContent=t;e.hidden=false;clearTimeout(toast.t);toast.t=setTimeout(()=>e.hidden=true,1800)}
 function newDayIfNeeded(){
   if(day.date!==today()){
@@ -302,7 +304,7 @@ function renderMatin(){
   $('#mHint').textContent=`Aujourd'hui, partie ${day.part}. La partie change toute seule chaque nouveau jour (hier : ${yest}) — touche l'autre si besoin.`;
   document.querySelectorAll('.seg button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.part===day.part));
   const L=route.addrs;const cnt={c:0,r:0,s:0,a:0};
-  L.forEach(a=>{const m=mk(a.id);KINDS.forEach(k=>{if(m[k[0]])cnt[k[0]]++})});
+  L.forEach(a=>{const m=mk(a.id);KINDS.forEach(k=>{cnt[k[0]]+=nb(m[k[0]])})});
   $('#mSum').innerHTML=KINDS.map(k=>`<span class="pill ${k[2]}">${cnt[k[0]]} ${k[1]}</span>`).join('')+`<span class="mut" style="align-self:center">${todays().length} adresses à faire aujourd'hui</span>`;
   const q=$('#mSearch').value.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const emp=$('#mEmpty');
@@ -311,13 +313,15 @@ function renderMatin(){
   const shown=L.map((a,i)=>[a,i]).filter(([a])=>!q.length||q.every(w=>a.t.toLowerCase().includes(w)));
   $('#mList').innerHTML=shown.slice(0,400).map(([a,i])=>{const m=mk(a.id);return `<div class="mrow${isHot(a.id)?' on':''}${inPart(a)?'':' off'}" data-id="${esc(a.id)}">
     <div class="t"><span class="n">${i+1}</span><span>${esc(a.t)} <span class="pp">${a.p==='AB'?'A+B':a.p}</span>${m.n?`<br><b>${esc(m.n)}</b>`:''}</span></div>
-    <div class="chips">${KINDS.map(k=>`<button class="k-${k[0]}" data-k="${k[0]}" aria-pressed="${!!m[k[0]]}">${k[1]}</button>`).join('')}<button class="k-n" data-k="n" aria-pressed="${!!m.n}">Note</button></div></div>`}).join('')||'<p class="mut">Aucune adresse ne correspond.</p>';
+    <div class="chips">${KINDS.map(k=>{const n=nb(m[k[0]]);return `<button class="k-${k[0]}" data-k="${k[0]}" aria-pressed="${n>0}">${k[1]}${n>1?' ×'+n:''}</button>`}).join('')}<button class="k-n" data-k="n" aria-pressed="${!!m.n}">Note</button></div>${KINDS.some(k=>nb(m[k[0]]))?`<div class="minus">${KINDS.filter(k=>nb(m[k[0]])).map(k=>`<button data-minus="${k[0]}">− 1 ${k[1]}</button>`).join('')}</div>`:''}</div>`}).join('')||'<p class="mut">Aucune adresse ne correspond.</p>';
 }
 $('#mList').addEventListener('click',e=>{
+  const mb=e.target.closest('button[data-minus]');
+  if(mb){const id=mb.closest('.mrow').dataset.id,k=mb.dataset.minus,m=Object.assign({},mk(id));m[k]=Math.max(0,nb(m[k])-1);if(!m[k])delete m[k];return setMark(id,m)}
   const b=e.target.closest('button[data-k]');if(!b)return;
   const id=b.closest('.mrow').dataset.id,k=b.dataset.k;
   if(k==='n')return openNote(id);
-  const m=Object.assign({},mk(id));m[k]=!m[k];setMark(id,m);
+  const m=Object.assign({},mk(id));m[k]=Math.min(99,nb(m[k])+1);setMark(id,m);
 });
 function setMark(id,m){if(!(m.c||m.r||m.s||m.a||m.n))delete day.marks[id];else day.marks[id]=m;touch('day');render()}
 $('#mSearch').addEventListener('input',renderMatin);

@@ -1,5 +1,5 @@
 // Change ce numéro à chaque mise à jour de index.html pour forcer le rafraîchissement
-const CACHE = 'tournee-v1';
+const CACHE = 'tournee-v2';
 const SHELL = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png', './icon-180.png'];
 
 self.addEventListener('install', e => {
