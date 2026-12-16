@@ -85,7 +85,7 @@ h2{font-size:20px;margin:22px 0 8px}
     <button id="fImp" aria-pressed="false">Importantes seules</button>
     <button id="fHide" aria-pressed="false">Masquer faites</button>
     <button id="btnUndo">↶ Annuler</button>
-    <button id="fNotif" aria-pressed="false" hidden>Notification</button>
+    <button id="fNotif" aria-pressed="false" hidden>Écran verrouillé</button>
   </div>
   <ol class="list" id="tList"></ol>
   <div class="empty" id="tEmpty" hidden></div>
@@ -203,7 +203,6 @@ function touch(which){
   const o=which==='route'?route:day;o.u=Date.now();
   LS.set('tr_'+which,o);
   clearTimeout(timers[which]);timers[which]=setTimeout(()=>push(which),1200);
-  mirror();
 }
 async function push(which){
   if(!db||!ready[which])return;
@@ -301,37 +300,60 @@ $('#btnUndo').addEventListener('click',()=>{const id=day.hist.pop();if(!id)retur
 $('#fImp').addEventListener('click',()=>{ui.imp=!ui.imp;saveUi();render()});
 $('#fHide').addEventListener('click',()=>{ui.hide=!ui.hide;saveUi();render()});
 
-/* ---------- notification (appli installée uniquement) ---------- */
-const IDB={db:null,open(){return this.db||(this.db=new Promise((res,rej)=>{const r=indexedDB.open('tournee',1);r.onupgradeneeded=()=>r.result.createObjectStore('kv');r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)}))},
-  async get(k){const d=await this.open();return new Promise(r=>{const q=d.transaction('kv').objectStore('kv').get(k);q.onsuccess=()=>r(q.result);q.onerror=()=>r(null)})},
-  async set(k,v){const d=await this.open();return new Promise(r=>{const t=d.transaction('kv','readwrite');t.objectStore('kv').put(v,k);t.oncomplete=()=>r();t.onerror=()=>r()})}};
-let swReg=null,notifOn=false;
-async function mirror(){
-  if(!swReg)return;
-  try{await IDB.set('route',route);await IDB.set('day',day);if(notifOn&&swReg.active)swReg.active.postMessage({type:'refresh'})}catch(e){}
+/* ---------- écran verrouillé (lecteur multimédia, comme Spotify) ---------- */
+// Un son silencieux en boucle fait apparaître le lecteur du téléphone : ⏭ = Fait, ⏮ = Annuler.
+const lock={on:false,audio:null,key:''};
+function silentWav(sec){const sr=8000,n=sr*sec,b=new ArrayBuffer(44+n),v=new DataView(b),w=(o,t)=>{for(let i=0;i<t.length;i++)v.setUint8(o+i,t.charCodeAt(i))};
+  w(0,'RIFF');v.setUint32(4,36+n,true);w(8,'WAVE');w(12,'fmt ');v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);v.setUint32(24,sr,true);v.setUint32(28,sr,true);v.setUint16(32,1,true);v.setUint16(34,8,true);w(36,'data');v.setUint32(40,n,true);
+  for(let i=0;i<n;i++)v.setUint8(44+i,128);return URL.createObjectURL(new Blob([b],{type:'audio/wav'}))}
+const objTxt=id=>{const m=mk(id);return KINDS.filter(k=>nb(m[k[0]])).map(k=>(nb(m[k[0]])>1?nb(m[k[0]])+' ':'')+k[1]).join(' · ')+(m.n?' — '+m.n:'')};
+function wrap(c,t,maxW,maxL){const ws=String(t).split(/\s+/),L=[];let l='';for(const w of ws){const x=l?l+' '+w:w;if(c.measureText(x).width>maxW&&l){L.push(l);l=w}else l=x}if(l)L.push(l);if(L.length>maxL){L.length=maxL;L[maxL-1]+='…'}return L}
+function artwork(cur,next,done,total){
+  const S=512,cv=document.createElement('canvas');cv.width=cv.height=S;const c=cv.getContext('2d');
+  c.fillStyle='#1b2440';c.fillRect(0,0,S,S);c.textBaseline='top';const F='"Atkinson Hyperlegible",system-ui,sans-serif';
+  c.fillStyle='#f2c230';c.fillRect(0,0,S*(total?done/total:1),14);
+  c.font='700 30px '+F;c.fillStyle='#9aa4c4';c.fillText(cur?`${done+1} / ${total}`:'Tournée',32,40);
+  if(!cur){c.font='700 54px '+F;c.fillStyle='#fff';wrap(c,'Objets tous distribués ✓',S-64,3).forEach((l,i)=>c.fillText(l,32,150+i*66));return cv.toDataURL('image/png')}
+  c.font='700 64px '+F;c.fillStyle='#fff';let y=92;wrap(c,cur.t,S-64,3).forEach(l=>{c.fillText(l,32,y);y+=72});
+  y+=10;const m=mk(cur.id);let x=32;c.font='700 34px '+F;
+  for(const [k,lab] of KINDS){const n=nb(m[k]);if(!n)continue;const t=(n>1?n+' ':'')+lab,w=c.measureText(t).width+32;if(x+w>S-32){x=32;y+=58}
+    c.fillStyle={c:'#e8731c',r:'#d7263d',s:'#2f6fdb',a:'#8a3fd1'}[k];c.beginPath();c.roundRect(x,y,w,50,25);c.fill();c.fillStyle='#fff';c.fillText(t,x+16,y+8);x+=w+10}
+  y+=62;if(m.n){c.font='700 30px '+F;c.fillStyle='#f2c230';wrap(c,m.n,S-64,2).forEach(l=>{c.fillText(l,32,y);y+=38})}
+  c.font='26px '+F;c.fillStyle='#9aa4c4';const nx=next?'Ensuite : '+next.t:'Dernière adresse importante';wrap(c,nx,S-64,2).forEach((l,i,a)=>c.fillText(l,32,S-40-(a.length-i)*34));
+  return cv.toDataURL('image/png');
 }
-async function setNotif(on){
+function lockUpdate(){
+  if(!lock.on||!('mediaSession' in navigator))return;
+  const {H,cur,next}=tState(),done=H.filter(a=>day.done[a.id]).length;
+  const key=JSON.stringify([cur&&cur.id,next&&next.id,done,H.length,cur&&mk(cur.id)]);if(key===lock.key)return;lock.key=key;
+  try{navigator.mediaSession.metadata=new MediaMetadata(cur?{title:cur.t,artist:objTxt(cur.id),album:`${done+1}/${H.length} · `+(next?'Ensuite : '+next.t:'dernière importante'),artwork:[{src:artwork(cur,next,done,H.length),sizes:'512x512',type:'image/png'}]}
+    :{title:H.length?'Objets tous distribués ✓':'Aucun objet aujourd\'hui',artist:'Bonne tournée',album:'Ma tournée',artwork:[{src:artwork(null,null,done,H.length),sizes:'512x512',type:'image/png'}]})}catch(e){}
+}
+async function setLock(on){
   if(on){
-    if(!('Notification' in window))return toast('Notifications non disponibles ici');
-    const p=await Notification.requestPermission();
-    if(p!=='granted')return toast('Autorise les notifications dans les réglages');
-    if(typeof Notification.maxActions==='number'&&Notification.maxActions<1)toast('Ce téléphone n\'affiche pas les boutons : la notification sert d\'aperçu');
+    try{
+      if(!lock.audio){lock.audio=new Audio(silentWav(10));lock.audio.loop=true}
+      await lock.audio.play();
+    }catch(e){return toast('Le téléphone a refusé de lancer le lecteur')}
+    const ms=navigator.mediaSession;
+    const h=(a,f)=>{try{ms.setActionHandler(a,f)}catch(e){}};
+    h('nexttrack',()=>doneCur());
+    h('previoustrack',()=>{const id=day.hist.pop();if(id){delete day.done[id];touch('day');render()}});
+    h('play',()=>{lock.audio.play().catch(()=>{});ms.playbackState='playing'});
+    h('pause',()=>{lock.audio.pause();ms.playbackState='paused'});
+    h('stop',()=>setLock(false));
+    ms.playbackState='playing';lock.on=true;lock.key='';lockUpdate();
+    toast('Verrouille ton téléphone : ⏭ = Fait, ⏮ = Annuler');
+  }else{
+    lock.on=false;if(lock.audio)lock.audio.pause();
+    try{navigator.mediaSession.metadata=null;navigator.mediaSession.playbackState='none'}catch(e){}
   }
-  notifOn=on;await IDB.set('notif',on);$('#fNotif').setAttribute('aria-pressed',on);
-  if(on)await mirror();else{const ns=await swReg.getNotifications({tag:'tournee'});ns.forEach(n=>n.close())}
+  $('#fNotif').setAttribute('aria-pressed',lock.on);
 }
-$('#fNotif').addEventListener('click',()=>setNotif(!notifOn));
-if('serviceWorker' in navigator){
-  navigator.serviceWorker.ready.then(async reg=>{
-    swReg=reg;$('#fNotif').hidden=false;
-    try{notifOn=!!(await IDB.get('notif'))&&Notification.permission==='granted';$('#fNotif').setAttribute('aria-pressed',notifOn);await pullIdb();mirror()}catch(e){}
-  }).catch(()=>{});
-  navigator.serviceWorker.addEventListener('message',e=>{if(e.data&&e.data.type==='state')pullIdb()});
-}
-async function pullIdb(){
-  if(!swReg)return;
-  try{const d=await IDB.get('day');if(d&&(d.u||0)>(day.u||0)){day=d;LS.set('tr_day',day);render()}}catch(e){}
-}
+if('mediaSession' in navigator&&'MediaMetadata' in window)$('#fNotif').hidden=false;
+$('#fNotif').addEventListener('click',()=>setLock(!lock.on));
+// ferme une ancienne notification de la version précédente
+if('serviceWorker' in navigator)navigator.serviceWorker.ready.then(r=>r.getNotifications({tag:'tournee'})).then(ns=>ns.forEach(n=>n.close())).catch(()=>{});
 
 /* ---------- vue Matin ---------- */
 function renderMatin(){
@@ -440,7 +462,7 @@ function render(){
   $('#hdrPart').textContent=day.part;
   for(const v of ['tournee','matin','adresses'])$('#v-'+v).hidden=v!==view;
   document.querySelectorAll('nav.tabs a').forEach(a=>{if(a.dataset.v===view)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current')});
-  renderTournee();if(view==='matin')renderMatin();if(view==='adresses')renderAdresses();
+  renderTournee();lockUpdate();if(view==='matin')renderMatin();if(view==='adresses')renderAdresses();
 }
 function route_(){
   const h=location.hash.slice(1);
@@ -448,7 +470,7 @@ function route_(){
   closeSheet();render();window.scrollTo(0,0);
 }
 window.addEventListener('hashchange',route_);
-document.addEventListener('visibilitychange',async()=>{if(!document.hidden){await pullIdb();newDayIfNeeded();render()}});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){newDayIfNeeded();render()}});
 newDayIfNeeded();route_();
 }
 </script>
